@@ -1,0 +1,81 @@
+@Library('ivolve-shared-lib') _
+
+pipeline {
+    agent { label 'docker' }
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+        timeout(time: 45, unit: 'MINUTES')
+    }
+
+    parameters {
+        booleanParam(name: 'FAIL_ON_CRITICAL', defaultValue: true,
+                     description: 'Fail the build when Trivy finds fixable CRITICAL vulnerabilities')
+        booleanParam(name: 'LOAD_INTO_K3S', defaultValue: true,
+                     description: 'Floci only: import the image into the k3s node')
+    }
+
+    environment {
+        SERVICE           = 'frontend'
+        CONTEXT           = 'app/frontend'
+        REPO              = 'ivolve/frontend'
+        MANIFEST          = 'k8s/08-frontend.yaml'
+        MANIFEST_REGISTRY = '000000000000.dkr.ecr.us-east-1.localhost:4566'
+        PUSH_REGISTRY     = 'localhost:5100'
+        REPO_URL          = 'https://github.com/Rewan0/CloudDevOpsProject.git'
+        TARGET_BRANCH     = 'main'
+    }
+
+    stages {
+        stage('Prepare') {
+            steps {
+                script {
+                    def sha = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()
+                    env.TAG   = "${env.BUILD_NUMBER}-${sha}"
+                    env.IMAGE = "${env.MANIFEST_REGISTRY}/${env.REPO}:${env.TAG}"
+                    echo "Image: ${env.IMAGE}"
+                }
+            }
+        }
+
+        stage('Build Image') {
+            steps { dockerBuild(image: env.IMAGE, context: env.CONTEXT) }
+        }
+
+        stage('Scan Image') {
+            steps { scanImage(image: env.IMAGE, failOnCritical: params.FAIL_ON_CRITICAL) }
+        }
+
+        stage('Push Image') {
+            steps { pushImage(image: env.IMAGE, pushRegistry: env.PUSH_REGISTRY, repo: env.REPO, tag: env.TAG) }
+        }
+
+        stage('Load Image into Cluster') {
+            when { expression { params.LOAD_INTO_K3S } }
+            steps { loadImageIntoK3s(image: env.IMAGE) }
+        }
+
+        stage('Delete Image Locally') {
+            steps { deleteImage(image: env.IMAGE, pushRegistry: env.PUSH_REGISTRY, repo: env.REPO, tag: env.TAG) }
+        }
+
+        stage('Update Manifests') {
+            steps { updateManifests(manifest: env.MANIFEST, repo: env.REPO, image: env.IMAGE) }
+        }
+
+        stage('Push Manifests') {
+            steps {
+                pushManifests(manifest: env.MANIFEST, service: env.SERVICE, tag: env.TAG,
+                              repoUrl: env.REPO_URL, branch: env.TARGET_BRANCH,
+                              credentialsId: 'github-creds')
+            }
+        }
+    }
+
+    post {
+        success { echo "Manifest updated to ${env.TAG}. ArgoCD will sync the change." }
+        failure { echo 'Pipeline failed. Check the stage logs above.' }
+    }
+}
