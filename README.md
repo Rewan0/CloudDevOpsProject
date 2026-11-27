@@ -1,6 +1,29 @@
 # CloudDevOpsProject
 
-An end-to-end DevOps project that takes a microservices web application from source code to a running Kubernetes deployment, using containers, infrastructure as code, configuration management and GitOps-oriented delivery.
+An end-to-end DevOps project that takes a microservices web application from source code to a running Kubernetes deployment, using containers, infrastructure as code, configuration management, continuous integration and GitOps delivery.
+
+## Contents
+
+- [Overview](#overview)
+- [Project Status](#project-status)
+- [Deliverables Checklist](#deliverables-checklist)
+- [Tools and Technologies](#tools-and-technologies)
+- [Application](#application)
+- [Architecture](#architecture)
+- [Repository Structure](#repository-structure)
+- [Prerequisites](#prerequisites)
+- [Step 1: GitHub Repository](#step-1-github-repository)
+- [Step 2: Containerization with Docker Compose](#step-2-containerization-with-docker-compose)
+- [Step 3: Infrastructure with Terraform](#step-3-infrastructure-with-terraform)
+- [Step 4: Configuration with Ansible](#step-4-configuration-with-ansible)
+- [Step 5: Kubernetes Deployment](#step-5-kubernetes-deployment)
+- [Step 6: Continuous Integration with Jenkins](#step-6-continuous-integration-with-jenkins)
+- [Step 7: Continuous Deployment with ArgoCD](#step-7-continuous-deployment-with-argocd)
+- [Security Considerations](#security-considerations)
+- [Environment Notes](#environment-notes)
+- [Known Limitations](#known-limitations)
+- [Cleanup](#cleanup)
+- [Conclusion](#conclusion)
 
 ## Overview
 
@@ -10,7 +33,8 @@ The application is a small microservices system: users register and log in, and 
 - The cloud infrastructure (network, Jenkins server, EKS cluster, container registry) is defined with Terraform modules and a remote state backend.
 - The Jenkins server is configured with Ansible roles and a dynamic inventory.
 - The application is deployed on Kubernetes with Deployments, a StatefulSet, Services, a ConfigMap, a Secret, a StorageClass and an Ingress.
-- A Jenkins pipeline per microservice and an ArgoCD application complete the delivery workflow (see the status table).
+- A Jenkins pipeline per microservice builds, scans and publishes the images and records the new image tag in Git.
+- ArgoCD watches the repository and deploys every change to the cluster, so a release is a Git commit.
 
 ### Scope of the Environment
 
@@ -22,12 +46,25 @@ The project was developed without a real AWS account. All AWS resources are prov
 |---|---|---|---|
 | 1 | GitHub repository setup | Completed | This file |
 | 2 | Containerization with Docker Compose | Completed and verified locally | This file |
-| 3 | Infrastructure provisioning with Terraform | Completed, applied on Floci, idempotent | `terraform/README.md` |
-| 4 | Configuration management with Ansible | Completed, applied on Floci, idempotent | `ansible/README.md` |
-| 5 | Container orchestration with Kubernetes | Completed, applied on the Floci k3s cluster | `k8s/README.md` |
-| 6 | Continuous integration with Jenkins | Completed | `Jenkins/README.md` |
-| 7 | Continuous deployment with ArgoCD | in progress | Section "Step 7" |
-| 8 | Documentation | This document | This file |
+| 3 | Infrastructure provisioning with Terraform | Completed, applied on Floci, idempotent | [`terraform/README.md`](terraform/README.md) |
+| 4 | Configuration management with Ansible | Completed, applied on Floci, idempotent | [`ansible/README.md`](ansible/README.md) |
+| 5 | Container orchestration with Kubernetes | Completed, applied on the Floci k3s cluster | [`k8s/README.md`](k8s/README.md) |
+| 6 | Continuous integration with Jenkins | Completed, three pipelines run end to end | [`jenkins/README.md`](jenkins/README.md) |
+| 7 | Continuous deployment with ArgoCD | Completed, automated sync with prune and self-heal | [`argocd/README.md`](argocd/README.md) |
+| 8 | Documentation | Completed | This document and the README of each step |
+
+## Deliverables Checklist
+
+| Step | Required deliverable | Location |
+|---|---|---|
+| 1 | URL to the GitHub repository | https://github.com/Rewan0/CloudDevOpsProject |
+| 2 | `docker-compose.yml` committed | `docker-compose.yml` |
+| 3 | Terraform modules (network, server, EKS, ECR) with an S3 backend | `terraform/modules/`, `terraform/backend.tf` |
+| 4 | Ansible inventory, playbook and roles | `ansible/` |
+| 5 | Kubernetes YAML files | `k8s/` |
+| 6 | Jenkinsfiles and the shared library (`vars`) | `app/<service>/Jenkinsfile`, `vars/` |
+| 7 | ArgoCD Application | `argocd/application.yaml` |
+| 8 | Setup instructions and architecture overview | This file and the step READMEs |
 
 ## Tools and Technologies
 
@@ -40,8 +77,8 @@ The project was developed without a real AWS account. All AWS resources are prov
 | Orchestration | Kubernetes (k3s behind the emulated EKS), kubectl | v1.34.1 |
 | Package management | Helm | 4.3.2 |
 | Ingress | Traefik | v3.7.19 |
-| CI | Jenkins, Trivy | Trivy 0.71.2 |
-| CD | ArgoCD | Planned |
+| CI | Jenkins (Pipeline and Shared Library), Trivy | Trivy 0.71.2 |
+| CD | ArgoCD | `<argocd-version>` |
 | Application | Node.js (Express, EJS), Python (Flask), Java (Spring Boot), MySQL 8.0 | See below |
 
 ## Application
@@ -71,25 +108,27 @@ Environment variables read by the services:
  Developer
     |  git push
     v
- +-----------+     +------------------------------------------+
- |  GitHub   |<----|  Jenkins pipeline (per microservice)    |   Step 6
- |  repo     |     |  Build -> Scan -> Push -> Cleanup ->     |
- +-----+-----+     |  Update manifests -> Push manifests      |
-       |           +------------------+-----------------------+
-       |                              | image
-       |                              v
-       |                     +-----------------+
-       |                     |  ECR registry   |
-       |                     +--------+--------+
-       | watches                      | pulls
-       v                              v
- +-----------+   syncs   +--------------------------------+
- |  ArgoCD   |---------->|  EKS cluster (namespace ivolve)|   Step 7 / Step 5
- +-----------+           +--------------------------------+
+ +-----------+     +-------------------------------------------+
+ |  GitHub   |<----|  Jenkins pipeline (per microservice)      |   Step 6
+ |  repo     |     |  Build -> Scan -> Push -> Cleanup ->      |
+ +-----+-----+     |  Update manifests -> Push manifests       |
+       |           +-------------------+-----------------------+
+       |                               | image
+       |                               v
+       |                      +-----------------+
+       |                      |  ECR registry   |
+       |                      +--------+--------+
+       | watches                       | pulls
+       v                               v
+ +-----------+   syncs   +---------------------------------+
+ |  ArgoCD   |---------->|  EKS cluster (namespace ivolve) |   Step 7 / Step 5
+ +-----------+           +---------------------------------+
 
  Terraform (Step 3) builds the network, Jenkins server, EKS and ECR.
  Ansible (Step 4) configures the Jenkins server.
 ```
+
+Jenkins never touches the cluster. It only commits the new image tag to `k8s/`; ArgoCD applies it.
 
 ### Cloud Infrastructure
 
@@ -139,18 +178,19 @@ Environment variables read by the services:
 ```
 CloudDevOpsProject/
 ├── app/
-│   ├── frontend/             # Node.js service with its Dockerfile
-│   ├── auth-service/         # Python service with its Dockerfile
-│   └── roadmap-service/      # Java service with its Dockerfile
+│   ├── frontend/             # Node.js service: Dockerfile, Jenkinsfile
+│   ├── auth-service/         # Python service: Dockerfile, Jenkinsfile
+│   └── roadmap-service/      # Java service: Dockerfile, Jenkinsfile
 ├── docker-compose.yml        # Local run with the database
 ├── .env.example              # Variable names for docker-compose
 ├── terraform/                # Step 3: modules network, server, eks, ecr
 ├── ansible/                  # Step 4: inventories, playbooks, roles
-├── k8s/                      # Step 5: Kubernetes manifests
+├── k8s/                      # Step 5: Kubernetes manifests (updated by the pipelines)
+├── vars/                     # Step 6: Jenkins Shared Library
+├── jenkins/                  # Step 6: documentation
+├── argocd/                   # Step 7: ArgoCD Application and documentation
 └── README.md
 ```
-
-Directories for the Jenkinsfiles, the shared library (`vars/`) and the ArgoCD application are added in Steps 6 and 7.
 
 ## Prerequisites
 
@@ -214,7 +254,7 @@ Open `http://localhost:3000`, create an account and log in. The roadmap page app
 
 ## Step 3: Infrastructure with Terraform
 
-Details: `terraform/README.md`.
+Details: [`terraform/README.md`](terraform/README.md).
 
 Four modules provision 35 resources, and the Terraform state is stored in an S3 bucket with a DynamoDB lock table.
 
@@ -250,7 +290,7 @@ terraform plan          # No changes
 
 ## Step 4: Configuration with Ansible
 
-Details: `ansible/README.md`.
+Details: [`ansible/README.md`](ansible/README.md).
 
 The playbook configures the Jenkins server with five roles (`common`, `java`, `docker`, `jenkins`, `trivy`). The target is discovered by a dynamic inventory (`amazon.aws.aws_ec2`) that selects running instances tagged `Role=jenkins`, and a second run reports no changes.
 
@@ -268,7 +308,7 @@ ansible-playbook verify.yml
 
 ## Step 5: Kubernetes Deployment
 
-Details: `k8s/README.md`.
+Details: [`k8s/README.md`](k8s/README.md).
 
 | Requirement | Manifest |
 |---|---|
@@ -316,19 +356,17 @@ kubectl -n ivolve port-forward svc/frontend 8081:80
 
 ## Step 6: Continuous Integration with Jenkins
 
-Details: `Jenkins/README.md`.
+Details: [`jenkins/README.md`](jenkins/README.md).
 
-Requirement: one pipeline per microservice, using a shared library, with the stages Build Image, Scan Image, Push Image, Delete Image Locally, Update Manifests and Push Manifests.
+One pipeline per microservice, all built on a shared library. Every run executes six stages: Build Image, Scan Image, Push Image, Delete Image Locally, Update Manifests and Push Manifests.
 
-Planned design:
-
-| Item | Design |
+| Item | Implementation |
 |---|---|
 | Pipelines | One `Jenkinsfile` per service in `app/<service>/` |
 | Shared library | Reusable steps in `vars/` (build, scan, push, delete image, update manifests, push manifests) |
-| Image scan | Trivy, with a quality gate on fixable CRITICAL vulnerabilities |
-| Image tag | Build number and short commit hash |
-| Manifest update | The pipeline edits the `image:` line of the service manifest in `k8s/` and pushes the commit; Jenkins does not deploy to the cluster |
+| Image scan | Trivy (pinned version), with a quality gate on fixable CRITICAL vulnerabilities |
+| Image tag | Build number and short commit hash, for example `9-f7c9c9e` |
+| Manifest update | The pipeline edits the `image:` line of the service manifest in `k8s/` and pushes a commit such as `ci(auth-service): deploy image 1-f410a30`; Jenkins does not deploy to the cluster |
 | Credentials | A GitHub token stored in the Jenkins credentials store |
 | Build node | A node that has access to a Docker daemon |
 
@@ -336,20 +374,40 @@ Planned design:
 
 ## Step 7: Continuous Deployment with ArgoCD
 
-**Status: in progress.** This section is completed when the application is committed.
+Details: [`argocd/README.md`](argocd/README.md).
 
-Requirement: an ArgoCD Application that synchronizes the cluster with the repository.
+An ArgoCD Application keeps the `ivolve` namespace identical to the `k8s/` directory of this repository. When a pipeline commits a new image tag, ArgoCD applies the new revision and Kubernetes performs a rolling update.
 
-Planned design:
-
-| Item | Design |
+| Item | Implementation |
 |---|---|
 | Source | This repository, path `k8s/`, branch `main` |
-| Destination | The `ivolve` namespace of the EKS cluster |
+| Destination | The `ivolve` namespace of the cluster |
 | Sync policy | Automated, with prune and self-heal enabled |
 | Release flow | A pipeline run changes an image tag in `k8s/`, and ArgoCD applies the new revision |
+| Manifest | `argocd/application.yaml` |
 
-Deliverables to add: `argocd/application.yaml`, a screenshot of the application in the Synced and Healthy state, and the result of a pipeline-triggered update.
+```bash
+# Install ArgoCD
+kubectl create namespace argocd
+kubectl apply -n argocd --server-side --force-conflicts \
+  -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+
+# Deploy the application through GitOps
+kubectl apply -f argocd/application.yaml
+kubectl -n argocd get applications
+
+# Open the UI at https://localhost:8082
+kubectl -n argocd port-forward svc/argocd-server 8082:443
+```
+
+| Check | Expected result |
+|---|---|
+| Application | `ivolve-app` is `Synced` and `Healthy` |
+| Release | A pipeline commit is applied by ArgoCD without any `kubectl apply` |
+| Self-heal | After `kubectl -n ivolve scale deploy frontend --replicas=1`, the Deployment returns to 2 replicas |
+
+<img width="1276" height="706" alt="Screenshot 2026-11-27 183819" src="https://github.com/user-attachments/assets/4f1288e3-4d42-439a-87ce-765f4d72fdef" />
+<img width="679" height="88" alt="Screenshot 2026-11-27 184015" src="https://github.com/user-attachments/assets/84a5cdd3-3b6a-40b2-ac41-73685ffe1db3" />
 
 ## Security Considerations
 
@@ -361,7 +419,9 @@ Deliverables to add: `argocd/application.yaml`, a screenshot of the application 
 | Registry | Scan on push, encryption and a lifecycle policy on every repository |
 | IAM | Separate roles for the cluster and the nodes, with the node role limited to the managed worker, CNI and ECR read-only policies |
 | Secrets | The repository holds only development placeholders; real values belong in a secret manager (Sealed Secrets, External Secrets or SOPS). `.env`, `*.tfvars`, keys and Terraform state are excluded from Git |
-| Supply chain | Image scanning in the pipeline design; the ingress controller is Traefik because ingress-nginx is no longer maintained |
+| Supply chain | Every image is scanned by Trivy in the pipeline and fails the build on fixable CRITICAL vulnerabilities; the ingress controller is Traefik because ingress-nginx is no longer maintained |
+| Deployment | Jenkins has no access to the cluster; only ArgoCD applies changes, and every change is a reviewable Git commit |
+| ArgoCD | The initial admin password is changed and its secret deleted; the UI is reached through a local port-forward |
 | Build host | A pipeline that can use the Docker socket has root-equivalent access to the host; production pipelines use isolated build agents or daemonless builders |
 
 ## Environment Notes
@@ -376,8 +436,10 @@ Deliverables to add: `argocd/application.yaml`, a screenshot of the application 
 | SSH | User `root` through a forwarded port | User `ubuntu` on port 22 |
 | Service manager | No systemd in the instance container; Jenkins is started directly and the Docker daemon is not started | systemd |
 | Storage | local-path provisioner | EBS CSI driver |
-| Images | Docker Desktop cannot resolve `*.localhost`, so images are loaded into the node | Pulled from ECR |
+| Images | Docker Desktop cannot resolve `*.localhost`, so images are loaded into the node (an optional pipeline stage does it for new tags) | Pulled from ECR |
 | Ingress | Traefik behind a port-forward | Behind a cloud load balancer |
+| Ingress health in ArgoCD | The Ingress never receives an address, so a custom health check marks it healthy | Healthy once the load balancer provides an address |
+| Cluster access | kubeconfig of the k3s cluster at `https://localhost:6500`; `aws eks update-kubeconfig` is not reliable after the emulator restarts | `aws eks update-kubeconfig` |
 
 ## Known Limitations
 
@@ -385,12 +447,16 @@ Deliverables to add: `argocd/application.yaml`, a screenshot of the application 
 - A single NAT Gateway is used to limit cost; production uses one per Availability Zone.
 - Kubernetes probes use TCP checks because the health endpoints of the services were not confirmed.
 - The Secret manifest contains development placeholders.
-- Steps 6 and 7 are not complete in this version of the documentation.
+- ArgoCD checks the repository about every three minutes; no webhook is configured, so a release can take a few minutes to appear unless a refresh is triggered.
+- The Application has no deletion finalizer, so deleting it does not remove the resources it created.
+- On Floci the new images must be loaded into the node before the pods can start, because the node cannot pull from the emulated registry.
 
 ## Cleanup
 
 ```bash
+kubectl delete -f argocd/application.yaml   # first, otherwise self-heal recreates what is deleted
 kubectl delete -f k8s/
+kubectl delete namespace argocd
 cd terraform && terraform destroy
 docker compose down -v
 ```
@@ -399,4 +465,4 @@ The state bucket and the lock table are created outside Terraform and are remove
 
 ## Conclusion
 
-The project covers the full path from source code to a running Kubernetes deployment: a containerized microservices application, a multi-AZ network with a private worker tier, an EKS cluster and a container registry defined as Terraform modules with a remote locked state, a Jenkins server configured through Ansible roles and a dynamic inventory, and a Kubernetes deployment with stateful storage, externalized configuration and an ingress. Each stage is idempotent and documented with its verification commands. The remaining work is the continuous integration pipelines and the ArgoCD application, which connect the repository to the cluster so that a code change reaches the deployment through Git.
+The project covers the full path from source code to a running Kubernetes deployment: a containerized microservices application, a multi-AZ network with a private worker tier, an EKS cluster and a container registry defined as Terraform modules with a remote locked state, a Jenkins server configured through Ansible roles and a dynamic inventory, and a Kubernetes deployment with stateful storage, externalized configuration and an ingress. Three Jenkins pipelines built on a shared library build, scan and publish every image and record the new tag in Git, and ArgoCD applies each commit to the cluster and reverts manual drift, so Git is the single source of truth and every release is traceable to a commit. Each stage is documented with its verification commands, and the infrastructure and configuration stages are idempotent.
