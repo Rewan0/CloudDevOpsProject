@@ -1,10 +1,15 @@
-// Floci/k3s only: imports the image into the node so pods can start without
-// pulling it. On AWS the push to ECR is enough and this step is skipped.
-// cfg: image, container (optional)
+// Floci/k3s only: makes the k3s node pull the image that was just pushed to the
+// registry behind Floci ECR and tags it with the name used in the manifests.
+// On AWS the node pulls from ECR directly and this step is skipped.
+// cfg: image (name used in the manifests), repo, tag, container, registryContainer
 def call(Map cfg) {
-    def container = cfg.container ?: 'floci-eks-ivolve-eks'
+    def k3s      = cfg.container ?: 'floci-eks-ivolve-eks'
+    def registry = cfg.registryContainer ?: 'floci-ecr-registry'
     sh """
-        docker save --platform linux/amd64 ${cfg.image} | \
-        docker exec -i ${container} ctr --address /run/k3s/containerd/containerd.sock -n k8s.io images import -
+        REGIP=\$(docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' ${registry})
+        SRC=\$REGIP:5000/${cfg.repo}:${cfg.tag}
+        CTR="docker exec ${k3s} ctr --address /run/k3s/containerd/containerd.sock -n k8s.io"
+        \$CTR images pull --plain-http \$SRC
+        \$CTR images tag --force \$SRC ${cfg.image}
     """
 }

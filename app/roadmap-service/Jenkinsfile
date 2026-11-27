@@ -13,7 +13,7 @@ pipeline {
     parameters {
         booleanParam(name: 'FAIL_ON_CRITICAL', defaultValue: true,
                      description: 'Fail the build when Trivy finds fixable CRITICAL vulnerabilities')
-        booleanParam(name: 'LOAD_INTO_K3S', defaultValue: true,
+        booleanParam(name: 'LOAD_INTO_K3S', defaultValue: false,
                      description: 'Floci only: import the image into the k3s node')
     }
 
@@ -54,7 +54,7 @@ pipeline {
 
         stage('Load Image into Cluster') {
             when { expression { params.LOAD_INTO_K3S } }
-            steps { loadImageIntoK3s(image: env.IMAGE) }
+            steps { loadImageIntoK3s(image: env.IMAGE, repo: env.REPO, tag: env.TAG) }
         }
 
         stage('Delete Image Locally') {
