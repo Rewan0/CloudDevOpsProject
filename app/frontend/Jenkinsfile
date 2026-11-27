@@ -1,7 +1,7 @@
 @Library('ivolve-shared-lib') _
 
 pipeline {
-    agent { label 'docker' }
+    agent { label 'ivolve-build' }
 
     options {
         timestamps()
