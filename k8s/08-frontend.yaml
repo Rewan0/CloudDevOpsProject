@@ -24,7 +24,7 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: 000000000000.dkr.ecr.us-east-1.localhost:4566/ivolve/frontend:v1
+          image: 000000000000.dkr.ecr.us-east-1.localhost:4566/ivolve/frontend:9-f7c9c9e
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
