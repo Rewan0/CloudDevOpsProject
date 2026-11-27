@@ -4,7 +4,7 @@ def call(Map cfg) {
     def trivy = "docker run --rm " +
         "-v /var/run/docker.sock:/var/run/docker.sock " +
         "-v trivy-cache:/root/.cache/ " +
-        "${cfg.trivyImage ?: 'aquasec/trivy:0.71.2'}"
+        "${cfg.trivyImage ?: 'aquasec/trivy:latest'}"
 
     // Full report for the build log
     sh "${trivy} image --no-progress --severity HIGH,CRITICAL --ignore-unfixed ${cfg.image}"
