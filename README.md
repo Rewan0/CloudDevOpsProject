@@ -25,8 +25,8 @@ The project was developed without a real AWS account. All AWS resources are prov
 | 3 | Infrastructure provisioning with Terraform | Completed, applied on Floci, idempotent | `terraform/README.md` |
 | 4 | Configuration management with Ansible | Completed, applied on Floci, idempotent | `ansible/README.md` |
 | 5 | Container orchestration with Kubernetes | Completed, applied on the Floci k3s cluster | `k8s/README.md` |
-| 6 | Continuous integration with Jenkins | In progress | Section "Step 6" |
-| 7 | Continuous deployment with ArgoCD | Planned | Section "Step 7" |
+| 6 | Continuous integration with Jenkins | Completed | `Jenkins/README.md` |
+| 7 | Continuous deployment with ArgoCD | in progress | Section "Step 7" |
 | 8 | Documentation | This document | This file |
 
 ## Tools and Technologies
@@ -316,7 +316,7 @@ kubectl -n ivolve port-forward svc/frontend 8081:80
 
 ## Step 6: Continuous Integration with Jenkins
 
-**Status: in progress.** This section is completed when the pipelines are committed.
+Details: `Jenkins/README.md`.
 
 Requirement: one pipeline per microservice, using a shared library, with the stages Build Image, Scan Image, Push Image, Delete Image Locally, Update Manifests and Push Manifests.
 
@@ -332,7 +332,7 @@ Planned design:
 | Credentials | A GitHub token stored in the Jenkins credentials store |
 | Build node | A node that has access to a Docker daemon |
 
-Deliverables to add: the three `Jenkinsfile` files, the `vars/` directory, screenshots of the successful pipeline runs and the Trivy report.
+<img width="1278" height="687" alt="Screenshot 2026-11-27 120055" src="https://github.com/user-attachments/assets/de956507-950d-4d55-a7a0-e104ce2475e1" />
 
 ## Step 7: Continuous Deployment with ArgoCD
 
