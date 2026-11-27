@@ -37,7 +37,7 @@ spec:
                   key: DB_HOST
       containers:
         - name: auth-service
-          image: 000000000000.dkr.ecr.us-east-1.localhost:4566/ivolve/auth-service:v1
+          image: 000000000000.dkr.ecr.us-east-1.localhost:4566/ivolve/auth-service:1-f410a30
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
